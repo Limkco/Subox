@@ -52,6 +52,10 @@ const adminLimiter = createHybridRateLimiter({
 let parsedRulesCache = null;
 let lastRouteRulesStr = null;
 
+class KVUnavailableError extends Error {
+    constructor(key) { super(`KV configuration unavailable: ${key}`); this.name = 'KVUnavailableError'; }
+}
+
 const HOP_BY_HOP_HEADERS = [
     'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
     'te', 'trailer', 'transfer-encoding', 'upgrade'
@@ -111,8 +115,16 @@ async function getKVCachedL1L2(request, env, ctx, key) {
                 }
             }
 
-            const res = await readKV(env, key);
-            if (!res.ok) return null; // 关键：失败不缓存，避免把配置负缓存成空串
+            let res;
+            for (let attempt = 1; attempt <= 3; attempt++) {
+                res = await readKV(env, key);
+                if (res.ok) break;
+                if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 25 * attempt));
+            }
+            if (!res.ok) {
+                console.error(`[config] KV read exhausted retries: ${key}`);
+                throw new KVUnavailableError(key);
+            }
 
             const val = res.value == null ? '' : String(res.value);
             kvMemoryCache.set(key, val, val.length);
@@ -267,7 +279,7 @@ async function clearAllCaches(ctx, origin = null) {
 }
 
 /** 原生全流反向代理执行器 */
-async function executeProxy(targetUrl, originalRequest, isWs, clientIP, currentUrl) {
+async function executeProxy(targetUrl, originalRequest, isWs, clientIP, currentUrl, env) {
     if (
         normalizeHostname(targetUrl.hostname) === normalizeHostname(currentUrl.hostname) ||
         isForbiddenHost(targetUrl.hostname)
@@ -310,10 +322,15 @@ async function executeProxy(targetUrl, originalRequest, isWs, clientIP, currentU
         fetchOpts.duplex = 'half';
     }
 
+    // fetch 只暴露从发起到收到响应头的总时间，无法可靠区分 DNS/TCP/TLS 阶段。
     let timer = null;
+    let timedOut = false;
     if (!isWs) {
         const controller = new AbortController();
-        timer = setTimeout(() => controller.abort(), LIMITS.PROXY_TIMEOUT_MS);
+        const configured = Number(env.PROXY_HEADER_TIMEOUT_MS);
+        const timeout = Number.isInteger(configured) && configured >= 100 && configured <= 300000
+            ? configured : LIMITS.PROXY_TIMEOUT_MS;
+        timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeout);
         fetchOpts.signal = controller.signal;
     }
 
@@ -325,10 +342,31 @@ async function executeProxy(targetUrl, originalRequest, isWs, clientIP, currentU
                 status: 502, headers: { 'Content-Type': 'text/plain; charset=utf-8' }
             });
         }
-        return response;
+        if (isWs || !response.body) return response;
+        // 流式透传并传播取消/错误；不能在响应头已经发出后更改状态码。
+        const reader = response.body.getReader();
+        const body = new ReadableStream({
+            async pull(controller) {
+                try {
+                    const { value, done } = await reader.read();
+                    if (done) { reader.releaseLock(); controller.close(); }
+                    else controller.enqueue(value);
+                } catch (err) {
+                    console.error(`[proxy] upstream response stream failed: ${err?.message || err}`);
+                    try { reader.releaseLock(); } catch {}
+                    controller.error(err);
+                }
+            },
+            async cancel(reason) {
+                try { await reader.cancel(reason); } finally { reader.releaseLock(); }
+            }
+        });
+        return new Response(body, response);
     } catch (err) {
         if (timer) clearTimeout(timer);
-        return new Response(`Bad Gateway / Upstream Connect Failed: ${err.message}`, {
+        const category = timedOut ? 'response-header timeout (connection phase unknown)' : 'upstream fetch error';
+        console.error(`[proxy] ${category}: ${err?.message || err}`);
+        return new Response(`Bad Gateway: ${category}`, {
             status: 502, headers: { 'Content-Type': 'text/plain; charset=utf-8' }
         });
     }
@@ -500,7 +538,7 @@ async function handleRequest(request, env, ctx) {
 
             try {
                 const targetUrl = buildTargetUrl(matchedRule, subPathSuffix, url.search);
-                return executeProxy(targetUrl, request, isWebSocket, clientIP, url);
+                return executeProxy(targetUrl, request, isWebSocket, clientIP, url, env);
             } catch (e) {
                 return new Response(`Bad Gateway: invalid route target (${e.message})`, {
                     status: 502, headers: { 'Content-Type': 'text/plain; charset=utf-8' }
@@ -515,7 +553,7 @@ async function handleRequest(request, env, ctx) {
         try {
             const parsed = parseProxyTarget(proxyHost.trim());
             const targetUrl = buildTargetUrl(parsed, url.pathname, url.search);
-            return executeProxy(targetUrl, request, isWebSocket, clientIP, url);
+            return executeProxy(targetUrl, request, isWebSocket, clientIP, url, env);
         } catch (e) {
             return new Response(`Bad Gateway: invalid PROXY_HOSTNAME (${e.message})`, {
                 status: 502, headers: { 'Content-Type': 'text/plain; charset=utf-8' }
@@ -544,6 +582,11 @@ export default {
         try {
             return await handleRequest(request, env, ctx);
         } catch (err) {
+            if (err instanceof KVUnavailableError) {
+                return new Response('Service Unavailable: configuration storage read failed', {
+                    status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
+                });
+            }
             // 顶层兜底：任何未捕获异常都不再表现为 1101/空白 500
             console.error(`[worker] unhandled: ${err?.message || err}`);
             return new Response('Internal Worker Error', {
