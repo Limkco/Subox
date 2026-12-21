@@ -455,7 +455,8 @@ async function handleRequest(request, env, ctx) {
     const normalizedPath = url.pathname.replace(/^\/+|\/+$/g, '');
 
     // --- 路由 1：订阅 ---
-    if (url.pathname === subPath && request.method === "GET") {
+    const shortSubPath = '/' + subToken.slice(0, 5);
+    if ((url.pathname === subPath || url.pathname === shortSubPath) && request.method === "GET") {
         return await getResponseWithL1L2(request, ctx, () => handleSubscription(env));
     }
 

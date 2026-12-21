@@ -92,16 +92,16 @@ async function getHmacKey(secret) {
 }
 
 /**
- * 订阅 token：HMAC-SHA256 派生 128 bit（32 位 hex）。
- * 替代原来「口令 SHA-1 前 6 位 = 24 bit」的可枚举 token。
+ * 订阅 token：HMAC-SHA256 派生完整 128 bit，使用无填充 Base64URL（22 位）。
+ * 管理后台可展示其前缀作为短地址，但短地址本身熵较低。
  */
 export async function deriveSubToken(secret, periodTag = '') {
     const key = await getHmacKey(secret);
     const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(`subox:sub:${periodTag}`));
-    return Array.from(new Uint8Array(sig))
-        .slice(0, 16)
-        .map(b => b.toString(16).padStart(2, '0'))
-        .join('');
+    const bytes = new Uint8Array(sig).slice(0, 16);
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
 /** 流式读取文本并强制字节上限（防御超大响应体 OOM） */

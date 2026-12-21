@@ -37,7 +37,7 @@ npm run test:runtime  # Miniflare/workerd：HTTP + WebSocket 101 + 超级口令
 | --- | --- |
 | `/` | 未设置口令时为初始配置后台；已设置则按 `ROOT_REDIRECT_URL` 跳转或返回 204 |
 | `/<管理口令>` | 配置后台（GET 页面 / POST 保存） |
-| `/<订阅 token>` | Base64 聚合订阅（token 为 HMAC-SHA256 派生的 128 bit 值，显示在后台） |
+| `/<订阅 token>` | Base64 聚合订阅（完整 token 为 22 位 Base64URL（128 bit）；后台地址仅展示前 5 位短路径（短路径安全性显著低于完整 token），显示在后台） |
 | `/flush-cache` | 清洗缓存，口令通过 `X-Admin-Password` 头传递（兼容 `?pwd=`） |
 | `/__internal_kv_cache/*`、`/__subox/*` | 一律 403 |
 | `ROUTE_RULES` / `PROXY_HOSTNAME` | 反代到配置目标（最长标签优先） |

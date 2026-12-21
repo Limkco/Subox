@@ -35,7 +35,7 @@ test('deriveSubToken: 128 bit、随 secret/周期变化', async () => {
     const b = await deriveSubToken('secret', 'static');
     const c = await deriveSubToken('secret2', 'static');
     const d = await deriveSubToken('secret', '1');
-    assert.match(a, /^[0-9a-f]{32}$/);
+    assert.match(a, /^[A-Za-z0-9_-]{22}$/);
     assert.equal(a, b);
     assert.notEqual(a, c);
     assert.notEqual(a, d);
