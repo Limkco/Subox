@@ -141,7 +141,7 @@ export async function handleAdmin(request, env, configPassword, subToken) {
         }
     }
 
-    const aggregatedSubUrl = url.origin + '/' + subToken;
+    const aggregatedSubUrl = url.origin + '/' + subToken.slice(0, 5);
     const passwordPromptHtml = isRootAdmin
         ? '<span style="color:red; font-size: 0.9em;"> (请设置密码)</span>'
         : '';

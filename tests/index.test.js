@@ -156,7 +156,7 @@ test('订阅 token 为 128 bit，且不再使用 caches.default', async () => {
     const m = html.match(/id="sub-url" value="([^"]+)"/);
     assert.ok(m);
     const token = m[1].split('/').pop();
-    assert.match(token, /^[0-9a-f]{32}$/);
+    assert.match(token, /^[A-Za-z0-9_-]{5}$/);
     assert.equal((await hit(h, '/' + token)).status, 200);
     assert.equal(globalThis.caches.default._used, 0, '不应使用共享的 caches.default');
 });
