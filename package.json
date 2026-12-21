@@ -13,9 +13,9 @@
     "test": "node --test tests/*.test.js",
     "check": "node --check result/_worker.js",
     "verify": "npm run build && npm run check && npm run check:scripts && npm test && npm run test:runtime",
-    "test:runtime": "node scripts/runtime-check.mjs",
+    "test:runtime": "node scripts/runtime-check.mjs && node scripts/proxy-runtime-check.mjs",
     "setup": "node scripts/setup.mjs",
-    "check:scripts": "node --check build.js && node --check obfuscator.js && node --check scripts/setup.mjs && node --check scripts/runtime-check.mjs"
+    "check:scripts": "node --check build.js && node --check obfuscator.js && node --check scripts/setup.mjs && node --check scripts/runtime-check.mjs && node --check scripts/proxy-runtime-check.mjs"
   },
   "keywords": [
     "cloudflare",

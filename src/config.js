@@ -43,7 +43,7 @@ export const LIMITS = Object.freeze({
     MAX_BLACKLIST_BYTES: 8 * 1024,
 
     // --- 反代 ---
-    PROXY_TIMEOUT_MS: 30_000,
+    PROXY_TIMEOUT_MS: 120_000,      // 等待响应头的总期限；收到响应头后流不受此计时器限制
     MAX_PROXY_HOPS: 3,
 
     // --- 管理后台 / 配置 ---

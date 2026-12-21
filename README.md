@@ -94,3 +94,10 @@ X-Requested-With: subox-admin
 ## 安全审计
 
 完整审计报告见 [`AUDIT.md`](./AUDIT.md)，修复与自动化记录见文末「后续修复」「自动化交付」章节。
+
+### 反代故障排查
+
+- 配置 KV 连续读取失败会重试两次，仍失败返回 503；日志包含 `[config] KV read exhausted retries`。未配置目标仍返回 204（WebSocket 返回 404）。
+- 普通 HTTP 默认等待上游响应头最多 120 秒，可用 Worker 环境变量 `PROXY_HEADER_TIMEOUT_MS` 设置 100–300000 毫秒；超限或非法值使用默认值。收到响应头后不限制流的持续时间；WebSocket 不使用此计时器。超时记录 `[proxy] response-header timeout`，其他 fetch 失败记录 `[proxy] upstream fetch error`。Workers fetch 不提供可靠的 DNS/TCP/TLS 各阶段耗时，因此无法把连接超时与等待响应头超时准确分开；日志中的 timeout 表示整个响应头等待阶段，不能断言连接已建立。
+- 响应流中途错误会记录 `[proxy] upstream response stream failed` 并向客户端传播流错误；响应头已发送，状态码无法更改。客户端取消时会取消上游读取。为避免重复写入和重复执行非幂等请求，不自动重试流；即使尚未读到数据，也不能保证响应头尚未发送或请求可安全重放。
+- 测试：`npm run verify` 包含单元测试、Miniflare/workerd HTTP、WebSocket 和故障注入测试。线上实际故障仍应结合 Worker 日志、上游日志和请求耗时定位；不要在日志中记录令牌或完整 URL。
